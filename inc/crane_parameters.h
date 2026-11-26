@@ -14,7 +14,11 @@
 namespace crane
 {
   // ---------------------------------------------------------------- hardware
+#ifdef _WIN32
   constexpr const char *DEVICENAME = "COM3";
+#else
+  constexpr const char *DEVICENAME = "/dev/ttyUSB0";
+#endif
   constexpr int BAUDRATE = 3000000;
   constexpr float PROTOCOL_VERSION = 2.0f;
 

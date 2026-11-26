@@ -4,12 +4,8 @@
 #include <iostream>
 #include <thread>
 
-#ifdef _WIN32
-#include <windows.h> // NOMINMAX is set in CMakeLists.txt
-#include <conio.h>
-#endif
-
 #include "dynamixel_io.h"
+#include "platform.h"
 #include "robot_system.h"
 #include "system_controller.h"
 
@@ -31,20 +27,19 @@ static void print_mode_keys()
 // Replaces the reference GUI buttons: number keys select the control mode.
 static void keyboard_thread_func(robot_system *robot)
 {
+  platform::keyboard kb; // restores the terminal when this thread exits
   while (!g_stop_requested.load())
   {
-#ifdef _WIN32
-    if (_kbhit())
+    int c = kb.poll();
+    if (c >= 0)
     {
-      int c = _getch();
       if (c == 'q' || c == 'Q' || c == 27)
         g_stop_requested.store(true);
       else if (c >= '0' && c < '0' + mc::control_mode_size)
         robot->control_mode_request.store(c - '0');
-      else
+      else if (c != '\r' && c != '\n')
         print_mode_keys();
     }
-#endif
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
 }
@@ -52,10 +47,9 @@ static void keyboard_thread_func(robot_system *robot)
 int main()
 {
   std::signal(SIGINT, signal_handler);
-#ifdef _WIN32
-  timeBeginPeriod(1);
-  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-#endif
+  std::signal(SIGTERM, signal_handler);
+  platform::timer_begin();
+  platform::set_current_thread_priority(platform::thread_role::control);
 
   int ret = 0;
   robot_system robot;
@@ -91,8 +85,6 @@ int main()
     ret = 1;
   }
 
-#ifdef _WIN32
-  timeEndPeriod(1);
-#endif
+  platform::timer_end();
   return ret;
 }

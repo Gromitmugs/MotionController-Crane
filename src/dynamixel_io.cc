@@ -3,10 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-
-#ifdef _WIN32
-#include <windows.h> // NOMINMAX is set in CMakeLists.txt
-#endif
+#include "platform.h"
 
 using namespace crane;
 
@@ -78,9 +75,7 @@ void dynamixel_io::start()
 
 void dynamixel_io::io_thread_func()
 {
-#ifdef _WIN32
-  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-#endif
+  platform::set_current_thread_priority(platform::thread_role::io);
   auto next_time = std::chrono::steady_clock::now();
   const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
       std::chrono::duration<double>(IO_DT));
