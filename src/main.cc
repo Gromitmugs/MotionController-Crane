@@ -1,0 +1,98 @@
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <iostream>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h> // NOMINMAX is set in CMakeLists.txt
+#include <conio.h>
+#endif
+
+#include "dynamixel_io.h"
+#include "robot_system.h"
+#include "system_controller.h"
+
+// Mode at start-up. idle = zero current on every joint (the arm is limp and
+// WILL drop under gravity) -- support the arm, or start in position_control.
+constexpr mc::control_mode INITIAL_CONTROL_MODE = mc::idle;
+
+static std::atomic<bool> g_stop_requested{false};
+static void signal_handler(int) { g_stop_requested.store(true); }
+
+static void print_mode_keys()
+{
+  std::cout << "\nKeys:";
+  for (int m = 0; m < mc::control_mode_size; ++m)
+    std::cout << "  [" << m << "] " << mc::control_mode_name(m);
+  std::cout << "  [q] quit\n\n";
+}
+
+// Replaces the reference GUI buttons: number keys select the control mode.
+static void keyboard_thread_func(robot_system *robot)
+{
+  while (!g_stop_requested.load())
+  {
+#ifdef _WIN32
+    if (_kbhit())
+    {
+      int c = _getch();
+      if (c == 'q' || c == 'Q' || c == 27)
+        g_stop_requested.store(true);
+      else if (c >= '0' && c < '0' + mc::control_mode_size)
+        robot->control_mode_request.store(c - '0');
+      else
+        print_mode_keys();
+    }
+#endif
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+}
+
+int main()
+{
+  std::signal(SIGINT, signal_handler);
+#ifdef _WIN32
+  timeBeginPeriod(1);
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+#endif
+
+  int ret = 0;
+  robot_system robot;
+  robot.control_mode_request.store(INITIAL_CONTROL_MODE);
+  dynamixel_io io(&robot);
+
+  try
+  {
+    io.open();
+    system_controller motion_control_system(&robot, &io);
+
+    std::cout << "\nI/O thread " << crane::IO_HZ << "Hz, control loop " << crane::CONTROL_HZ << "Hz.";
+    print_mode_keys();
+
+    io.start();
+    std::thread keyboard_thread(keyboard_thread_func, &robot);
+
+    motion_control_system.run(g_stop_requested);
+
+    g_stop_requested.store(true);
+    if (keyboard_thread.joinable())
+      keyboard_thread.join();
+
+    std::cout << "\nStopping...\n";
+    io.close();
+    motion_control_system.save_log("crane_motion_log.csv");
+  }
+  catch (const std::exception &e)
+  {
+    std::cerr << "Error: " << e.what() << "\n";
+    g_stop_requested.store(true);
+    io.close();
+    ret = 1;
+  }
+
+#ifdef _WIN32
+  timeEndPeriod(1);
+#endif
+  return ret;
+}
