@@ -37,11 +37,11 @@ chmod +x run.sh
 | key | action |
 |-----|--------|
 | `0` | idle: zero current on every joint, so **the arm goes limp** |
-| `1` | position_control: move to `TARGET_POSITION_DEG` and hold |
+| `1` | position_control: hold the posture the arm is in when you press `1` (same as `dob_test_unified.cpp`) |
 | `q` / Esc / Ctrl+C | stop, disable torque, save `crane_motion_log.csv` |
 
 ## Where to edit
-- **Target position**: `TARGET_POSITION_DEG` and `MOVE_DURATION_S` in `src/controller.cc`.
+- **Target position**: none to edit. Position the arm, then press `1`. The held posture is captured in `src/controller.cc`.
 - **Start-up mode**: `INITIAL_CONTROL_MODE` in `src/main.cc`.
 - **Gains, DOB cutoffs, current clips, serial port, model**: `inc/crane_parameters.h`.
 - **OS-specific code** (timer, thread priority, keyboard): `inc/platform.h` and `src/platform.cc`.

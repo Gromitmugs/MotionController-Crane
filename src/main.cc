@@ -9,9 +9,9 @@
 #include "robot_system.h"
 #include "system_controller.h"
 
-// Mode at start-up. idle = zero current on every joint (the arm is limp and
-// WILL drop under gravity) -- support the arm, or start in position_control.
-constexpr mc::control_mode INITIAL_CONTROL_MODE = mc::idle;
+// Mode at start-up. position_control holds the posture measured at start-up,
+// like dob_test_unified.cpp. (idle = zero current: the arm goes limp.)
+constexpr mc::control_mode INITIAL_CONTROL_MODE = mc::position_control;
 
 static std::atomic<bool> g_stop_requested{false};
 static void signal_handler(int) { g_stop_requested.store(true); }
