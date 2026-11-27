@@ -29,9 +29,10 @@ MotionController-Crane/         (git root)
   lib/glfw/                     vendored GLFW 3.4 (zlib)  (do not edit)
   lib/imgui/                    vendored Dear ImGui 1.84 + ImPlot 0.10 + gl3w (MIT)  (do not edit)
   reference/dob_test_unified.cpp  original single-file prototype the controller was ported from
+  reference/README.md           the papers below, with arXiv links
   tools/analyze_telemetry.py    summarise/plot a telemetry run
   .claude/skills/karpathy-guidelines/  coding guidelines skill for Claude Code
-  refs/                         papers (PDF), NOT in git
+  refs/                         optional local copies of the paper PDFs, NOT in git
   telemetry/, record/, build/   run/build output, NOT in git
 ```
 
@@ -149,17 +150,17 @@ for the run folder and analyse it before guessing.
 - Next planned feature: 4-channel bilateral control between arm1 and arm2
   (Yamane 2023 eqs. 5-7; Yamane 2025 for the newer full-dynamics approach).
 
-## References (`refs/`, not in git)
-- Inami, Sakaino, Tsuji, *Motion ReTouch*, arXiv:2502.20982 -- source of the
+## References (links: `reference/README.md`; PDFs are not in git)
+- Inami, Sakaino, Tsuji, *Motion ReTouch*, [arXiv:2502.20982](https://arxiv.org/abs/2502.20982) -- source of the
   dynamics model (eq. 7, 9) and Table I parameters used here.
 - Saigusa, Sakaino, Tsuji, *Imitation Learning for Nonprehensile Manipulation...*,
-  arXiv:2206.10289 -- controller structure, per-joint gains (Table 1).
+  [arXiv:2206.10289](https://arxiv.org/abs/2206.10289) -- controller structure, per-joint gains (Table 1).
 - Yamane, Saigusa, Sakaino, Tsuji, *Soft and Rigid Object Grasping...*,
-  arXiv:2311.09555 -- 4ch bilateral control, DOB/RFOB equations (1)-(7).
+  [arXiv:2311.09555](https://arxiv.org/abs/2311.09555) -- 4ch bilateral control, DOB/RFOB equations (1)-(7).
 - Yamane et al., *Fast Bilateral Teleoperation ... via Accurate Dynamics Model*,
-  arXiv:2507.06174 -- full M(theta) model, velocity/external-force observer.
+  [arXiv:2507.06174](https://arxiv.org/abs/2507.06174) -- full M(theta) model, velocity/external-force observer.
 - Oaki, Yamane, Inami, Sakaino, *Dynamic Parameter Identification ... CRANE-X7*,
-  arXiv:2605.15949 -- identification method, measured Kt, I/O delay (~1.5 ms).
+  [arXiv:2605.15949](https://arxiv.org/abs/2605.15949) -- identification method, measured Kt, I/O delay (~1.5 ms).
 
 ## Git
 This folder is its own repository (history before the move is kept: it was
