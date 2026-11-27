@@ -1,5 +1,6 @@
 #ifndef MOTIONCONTROL_ROBOT_SYSTEM_H
 #define MOTIONCONTROL_ROBOT_SYSTEM_H
+#include <array>
 #include <atomic>
 #include <vector>
 #include "joint.hpp"
@@ -12,8 +13,14 @@ public:
   double sampling_time = crane::CONTROL_DT; // measured dt of the current control cycle [s]
   double time = 0.0;                        // time since start [s]
 
-  // Written by the keyboard thread, read by the control thread.
+  // Written by the GUI / keyboard thread, read by the control thread.
   std::atomic<int> control_mode_request{mc::idle};
+  // mc::record_mode. The GUI requests start/stop, the control loop acts on it.
+  std::atomic<int> record_mode_state{mc::not_record};
+
+  // Shown in the GUI, indexed by mc::thread::thread_list [us]
+  std::array<std::atomic<long long>, mc::thread::thread_list_size> task_takt_times{};      // time spent in the task
+  std::array<std::atomic<long long>, mc::thread::thread_list_size> timer_sampling_times{}; // time between task starts
 
   robot_system()
   {

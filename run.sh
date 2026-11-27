@@ -33,6 +33,9 @@ cd "$BUILD_DIR"
 # sudo lets the control and I/O threads use SCHED_FIFO real-time priority.
 # Without it the program still runs, at normal priority.
 if [ "$(id -u)" -ne 0 ] && [ "${NO_SUDO:-0}" != "1" ]; then
+    # sudo keeps DISPLAY/XAUTHORITY by default; make sure XAUTHORITY is set so
+    # root can open the GUI window on your X session.
+    export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
     sudo ./control
 else
     ./control

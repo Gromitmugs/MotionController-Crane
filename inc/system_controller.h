@@ -1,11 +1,15 @@
 #ifndef MOTIONCONTROL_SYSTEM_CONTROLLER_H
 #define MOTIONCONTROL_SYSTEM_CONTROLLER_H
+#include <array>
 #include <atomic>
+#include <chrono>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include "controller.h"
 #include "dynamixel_io.h"
 #include "robot_system.h"
+#include "telemetry.h"
 
 class system_controller
 {
@@ -14,6 +18,12 @@ public:
 
   // Control loop at CONTROL_HZ until stop_requested becomes true.
   void run(const std::atomic<bool> &stop_requested);
+
+  // Per-cycle telemetry + events (optional).
+  void set_telemetry(telemetry *t) { telemetry_ = t; }
+
+  // One status block on the console. Call from a non-real-time thread.
+  void print_status();
 
   // Writes the CSV log collected during run().
   void save_log(const std::string &filename);
@@ -27,12 +37,38 @@ private:
   void update_disturbance_observer();
   void convert_torque_to_current();
   void record_line();
-  void print_status(double achieved_hz);
+  void record_motion(); // GUI "record" button: start/stop a timestamped CSV
+  void write_header(std::ostream &os);
+  void write_line(std::ostream &os);
+  void log_telemetry(long long exec_us, double real_dt);
+  void notify(const std::string &msg); // event -> events.log + console (not from this thread)
+
+  struct joint_event_state
+  {
+    bool saturated = false;
+    double sat_start = 0.0;
+    double sat_peak_mA = 0.0;
+    bool tracking = false;
+    bool fast = false;
+  };
+  telemetry *telemetry_ = nullptr;
+  std::array<joint_event_state, crane::NUM_JOINTS> joint_events_{};
+  long long io_age_us_ = 0;
+  bool io_stale_ = false;
+  long late_cycles_ = 0;
+  double max_late_dt_ = 0.0;
+  long last_io_skipped_ = 0;
+  double last_summary_t_ = 0.0;
+  long last_watchdog_cycles_ = 0;
+  long status_prev_cycles_ = -1;
+  std::chrono::steady_clock::time_point status_prev_time_{};
 
   robot_system *robot_;
   dynamixel_io *io_;
   mc::control control_;
   std::ostringstream log_buffer_;
-  long total_control_cycles_ = 0;
+  std::ofstream record_file_;
+  std::string record_filename_;
+  std::atomic<long> total_control_cycles_{0};
 };
 #endif // MOTIONCONTROL_SYSTEM_CONTROLLER_H

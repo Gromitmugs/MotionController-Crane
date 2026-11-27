@@ -14,10 +14,14 @@ run.bat
 This configures `build/` the first time, builds `control.exe` (Release) and runs it.
 It links the prebuilt `build/win64/output/dxl_x64_cpp.dll` from the SDK.
 The serial port is `COM3`.
+- Set the U2D2's USB **latency timer to 1 ms**: Device Manager -> Ports -> USB Serial Port (COM3) ->
+  Port Settings -> Advanced -> Latency Timer. Then replug it. At the default 16 ms, replies arrive
+  late, set-up fails with `There is no status packet!` and the loop can't run at 500 Hz.
+- The first configure downloads GLFW 3.4 for the GUI (needs internet once).
 
 ## Build & run: Linux
 ```
-sudo apt install build-essential cmake
+sudo apt install build-essential cmake libglfw3-dev libgl1-mesa-dev
 sudo usermod -aG dialout $USER   # serial port access; log out and in again
 chmod +x run.sh
 ./run.sh
@@ -33,21 +37,52 @@ chmod +x run.sh
   `SCHED_FIFO` real-time priority. Run `NO_SUDO=1 ./run.sh` to skip that. The
   program then prints a warning and runs at normal priority.
 
-## Keys (in place of the reference GUI buttons)
-| key | action |
-|-----|--------|
-| `0` | idle: zero current on every joint, so **the arm goes limp** |
-| `1` | position_control: hold the posture the arm is in when you press `1` (same as `dob_test_unified.cpp`) |
-| `q` / Esc / Ctrl+C | stop, disable torque, save `crane_motion_log.csv` |
+## GUI
+The same window as the reference MotionController (Dear ImGui 1.84 + ImPlot 0.10
+from its `lib/imgui`, Roboto font, panels placed by `config/layout.json` on a
+6x5 grid):
+
+| panel | contents |
+|-------|----------|
+| `display_robot` | `Mode: n`, then task time / period [us] for compute_engine, read_sensor, write_output and the Dynamixel I/O thread; per joint: position [rad], velocity [rad/s], goal current [mA], time [s] |
+| `plot_state` | last 5 s of Joint1-3 angle, DOB torque `f_dis` and held target `x_cmd` |
+| `record_mode_selection` | `record` / `stop`: writes `record/<date>_<time>.csv` (same columns as the log) |
+| `button` | `start` / `stop` only print, as in the reference; `close` closes the window |
+| `control_mode_selection` | one button per mode: `idle` (torque on but zero current, so **the arm is limp**), `position_control` (read the current posture and hold it) |
+
+Closing the window (or `q` in it) stops the program: torque off, `crane_motion_log.csv` saved.
+To change the plotted signals, edit `plot_state()` in `inc/gui_widget.h`.
+`gui_test` opens the GUI without the robot: `cmake --build build --config Release --target gui_test`.
+
+Terminal keys still work too: `0`/`1` select the mode, `q` / Esc / Ctrl+C quit.
+If the window can't open (no display), the program keeps running with these keys.
+
+## Telemetry (always on)
+Every run writes `telemetry/<date>_<time>/`:
+- `telemetry.csv`: one row per control cycle (500 Hz). Per joint: angle, velocity, target, `f_ref`, `f_out`,
+  DOB `f_dis`, `f_res`, model `J` and `g`, current **asked** (before the clip), **sent** and **measured** by
+  the motor. Also: cycle period, loop time, age of the Dynamixel data, read failures.
+- `events.log`: the settings used (gains, DOB cutoffs, current clips), then events: mode changes, current
+  saturation start/end, tracking error > 10 deg, fast motion > 3 rad/s while holding, late cycles,
+  stale or failed Dynamixel reads.
+
+It is written by a background thread and flushed every 100 ms, so a crash or a closed console loses at
+most the last ~100 ms. After a bad run:
+```
+python tools/analyze_telemetry.py                 # newest run: summary + joints.png, timing.png
+python tools/analyze_telemetry.py --from 12 --to 15   # zoom in
+```
+Thresholds for events are at the top of the telemetry section in `src/system_controller.cc`.
 
 ## Where to edit
-- **Target position**: none to edit. Position the arm, then press `1`. The held posture is captured in `src/controller.cc`.
-- **Start-up mode**: `INITIAL_CONTROL_MODE` in `src/main.cc`.
+- **Target position**: none to edit. Position the arm, then click `position_control` (or press `1`). The held posture is captured in `src/controller.cc`.
+- **Start-up**: the program connects, sets current-control mode and turns torque on, then starts in
+  `idle` (zero current). Select `position_control` to hold the posture the arm is in at that moment.
 - **Gains, DOB cutoffs, current clips, serial port, model**: `inc/crane_parameters.h`.
 - **OS-specific code** (timer, thread priority, keyboard): `inc/platform.h` and `src/platform.cc`.
 - **New control mode**: add an entry to `mc::control_mode` in `inc/mode_definition.h`
   and its name to `control_mode_name()`, then register a lambda in
-  `src/controller.cc`. Its number key selects it automatically.
+  `src/controller.cc`. It gets a GUI button and a number key automatically.
 
 ## Control loop (every 2 ms)
 1. `read_sensor`: angle and velocity from the I/O thread, J_eff(q), gravity(q),
@@ -58,4 +93,7 @@ chmod +x run.sh
 
 ## Layout
 - `inc/`: headers (`mode_definition.h`, `joint_parameter_definition.h`, `robot_system.h`, ...)
-- `src/`: `main.cc`, `system_controller.cc`, `controller.cc`, `dynamixel_io.cc`, `platform.cc`
+- `src/`: `main.cc`, `system_controller.cc`, `controller.cc`, `dynamixel_io.cc`, `platform.cc`, `gui.cc`, `gui_test.cc`
+- `inc/gui.h`, `inc/gui_widget.h`, `inc/layout.h`: GUI window, panels, layout reader
+- `lib/imgui/`: Dear ImGui + ImPlot + gl3w, copied from the reference
+- `config/`: `layout.json`, `fonts/Roboto-Medium.ttf`

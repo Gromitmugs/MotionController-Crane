@@ -26,10 +26,14 @@ namespace crane
   constexpr double CONTROL_DT = 1.0 / CONTROL_HZ;
   constexpr double IO_HZ = 500.0;
   constexpr double IO_DT = 1.0 / IO_HZ;
+  // If the control loop has not sent a new command for this long, the I/O
+  // thread sends zero current instead of repeating the last (possibly large) one.
+  constexpr double IO_WATCHDOG_S = 0.02;
 
   constexpr uint16_t ADDR_OPERATING_MODE = 11;
   constexpr uint16_t ADDR_TORQUE_ENABLE = 64;
   constexpr uint16_t ADDR_GOAL_CURRENT = 102;
+  constexpr uint16_t ADDR_PRESENT_CURRENT = 126; // read together with velocity/position (126..135)
   constexpr uint16_t ADDR_PRESENT_VELOCITY = 128;
   constexpr uint16_t ADDR_PRESENT_POSITION = 132;
 

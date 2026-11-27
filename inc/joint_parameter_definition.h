@@ -22,7 +22,9 @@ namespace mc
     inertia,      // effective (posture-dependent) inertia J_eff [kg m^2]
     gravity,      // model gravity torque [Nm]
     dob_integral, // ZOH DOB internal state
-    current_raw,  // goal current [Dynamixel raw units]
+    current_raw,       // goal current sent to the motor (after the clip) [Dynamixel raw units]
+    current_unclipped, // goal current before the clip [raw units]
+    current_present,   // current measured by the motor [raw units]
     state_size
   };
 

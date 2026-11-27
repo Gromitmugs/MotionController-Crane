@@ -1,0 +1,44 @@
+{
+  "this is comments":
+  {
+    "widget example":
+    {
+      "name": "widget name",
+      "top_left": "[i-th col(x), j-th row(y)]",
+      "bottom_right": "[k-th col(x), l-th row(y)]"
+    }
+  },
+  "grid":
+  {
+    "col_size": 6,
+    "row_size": 5
+  },
+  "widget":
+  [
+    {
+      "name":"button",
+        "top_left": [3,3],
+        "bottom_right": [5,3]
+    },
+    {
+      "name":"record_mode_selection",
+      "top_left": [3,2],
+      "bottom_right": [5,2]
+    },
+    {
+      "name":"display_robot",
+      "top_left": [0,0],
+      "bottom_right": [5,1]
+    },
+    {
+      "name":"control_mode_selection",
+      "top_left": [0,4],
+      "bottom_right": [5,4]
+    },
+    {
+      "name":"plot_state",
+      "top_left": [0,2],
+      "bottom_right": [2,3]
+    }
+  ]
+}

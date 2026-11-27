@@ -3,7 +3,7 @@
 namespace mc
 {
   // Add a new entry here and a matching lambda in src/controller.cc
-  // register_controller(). It becomes selectable with its number key.
+  // register_controller(). It gets a GUI button and a number key.
   enum control_mode
   {
     idle,
@@ -23,5 +23,32 @@ namespace mc
       return "unknown";
     }
   }
+
+  // Same states as the reference. The GUI sets the *_requesting states,
+  // the control loop moves them on.
+  enum record_mode
+  {
+    not_record,
+    record_requesting,
+    record_stop_requesting,
+    record_pose_requesting,
+    record_pose,
+    recording,
+    record_mode_size
+  };
+
+  // Threads/tasks whose timing is shown in the GUI "display_robot" panel.
+  // (The reference's 4th slot, adread_sensor, is the Dynamixel I/O thread here.)
+  namespace thread
+  {
+    enum thread_list
+    {
+      compute_engine,
+      read_sensor,
+      write_output,
+      io_thread,
+      thread_list_size
+    };
+  } // namespace thread
 } // namespace mc
 #endif // MOTIONCONTROL_MODE_DEFINITION_H

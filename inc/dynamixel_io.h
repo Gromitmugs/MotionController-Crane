@@ -29,14 +29,22 @@ public:
   // Copy robot.joints[i].data[output][current_raw] into the shared buffer.
   void write();
 
+  bool is_open() const { return opened_; }
   long total_cycles() const { return total_cycles_.load(); }
   long skipped_cycles() const { return skipped_cycles_.load(); }
+  // Telemetry: number of successful reads, time since the last one, last comm result.
+  long read_count() const { return read_count_.load(); }
+  long long last_read_age_us() const;
+  int last_comm_result() const { return last_comm_result_.load(); }
+  // I/O cycles in which zero current was sent because no fresh command came.
+  long watchdog_cycles() const { return watchdog_cycles_.load(); }
 
 private:
   struct shared_joint_io
   {
     double theta = 0.0;
     double theta_dot = 0.0;
+    int present_current_raw = 0;
     int goal_current_raw = 0;
   };
 
@@ -55,6 +63,11 @@ private:
   std::atomic<bool> running_{false};
   std::atomic<long> total_cycles_{0};
   std::atomic<long> skipped_cycles_{0};
+  std::atomic<long> read_count_{0};
+  std::atomic<long long> last_read_time_us_{0}; // steady_clock, microseconds
+  std::atomic<int> last_comm_result_{0};
+  std::atomic<long long> last_write_time_us_{0}; // steady_clock, microseconds; 0 = no command yet
+  std::atomic<long> watchdog_cycles_{0};
   bool opened_ = false;
 };
 #endif // MOTIONCONTROL_DYNAMIXEL_IO_H

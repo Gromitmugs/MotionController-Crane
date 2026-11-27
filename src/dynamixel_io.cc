@@ -3,16 +3,29 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include "platform.h"
 
 using namespace crane;
 
 static int32_t to_signed32(uint32_t v) { return static_cast<int32_t>(v); }
 
+static long long now_us()
+{
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
 void dynamixel_io::open()
 {
-  port_ = dynamixel::PortHandler::getPortHandler(DEVICENAME);
+  // Can be called again after close() (idle -> position_control again).
+  if (!port_)
+    port_ = dynamixel::PortHandler::getPortHandler(DEVICENAME);
   packet_ = dynamixel::PacketHandler::getPacketHandler(PROTOCOL_VERSION);
+  for (auto &s : shared_)
+    s = shared_joint_io{}; // never resend a goal current from a previous session
+  last_write_time_us_.store(0);
 
   if (!port_->openPort())
     throw std::runtime_error(std::string("Failed to open port ") + DEVICENAME);
@@ -28,21 +41,41 @@ void dynamixel_io::open()
       continue;
     }
     uint8_t dxl_error = 0;
-    packet_->write1ByteTxRx(port_, j.dxl_id, ADDR_TORQUE_ENABLE, 0, &dxl_error);
-    packet_->write1ByteTxRx(port_, j.dxl_id, ADDR_OPERATING_MODE, CURRENT_CONTROL_MODE, &dxl_error);
+    uint8_t actual_mode = 0xFF;
+    bool ok = false;
+    for (int attempt = 1; attempt <= 5 && !ok; ++attempt)
+    {
+      port_->clearPort();
+      int rc = packet_->write1ByteTxRx(port_, j.dxl_id, ADDR_TORQUE_ENABLE, 0, &dxl_error);
+      if (rc != COMM_SUCCESS || dxl_error)
+        std::cout << "  [" << j.name << " try " << attempt << "] torque off: "
+                  << packet_->getTxRxResult(rc) << " " << packet_->getRxPacketError(dxl_error) << "\n";
 
-    uint8_t actual_mode = 0;
-    packet_->read1ByteTxRx(port_, j.dxl_id, ADDR_OPERATING_MODE, &actual_mode, &dxl_error);
+      rc = packet_->write1ByteTxRx(port_, j.dxl_id, ADDR_OPERATING_MODE, CURRENT_CONTROL_MODE, &dxl_error);
+      if (rc != COMM_SUCCESS || dxl_error)
+        std::cout << "  [" << j.name << " try " << attempt << "] set mode: "
+                  << packet_->getTxRxResult(rc) << " " << packet_->getRxPacketError(dxl_error) << "\n";
+
+      actual_mode = 0xFF;
+      rc = packet_->read1ByteTxRx(port_, j.dxl_id, ADDR_OPERATING_MODE, &actual_mode, &dxl_error);
+      if (rc != COMM_SUCCESS || dxl_error)
+        std::cout << "  [" << j.name << " try " << attempt << "] read mode: "
+                  << packet_->getTxRxResult(rc) << " " << packet_->getRxPacketError(dxl_error) << "\n";
+
+      ok = (rc == COMM_SUCCESS && actual_mode == CURRENT_CONTROL_MODE);
+      if (!ok)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
     std::cout << j.name << " (ID " << (int)j.dxl_id << ") operating mode -> "
               << (int)actual_mode << " (expect 0 = current control)\n";
-    if (actual_mode != CURRENT_CONTROL_MODE)
+    if (!ok)
       throw std::runtime_error("Failed to set current control mode for " + j.name);
 
     packet_->write2ByteTxRx(port_, j.dxl_id, ADDR_GOAL_CURRENT, 0, &dxl_error);
     packet_->write1ByteTxRx(port_, j.dxl_id, ADDR_TORQUE_ENABLE, 1, &dxl_error);
   }
 
-  sync_read_ = std::make_unique<dynamixel::GroupSyncRead>(port_, packet_, ADDR_PRESENT_VELOCITY, 8);
+  sync_read_ = std::make_unique<dynamixel::GroupSyncRead>(port_, packet_, ADDR_PRESENT_CURRENT, 10);
   for (const auto &j : robot_->joints)
     if (!sync_read_->addParam(j.dxl_id))
       throw std::runtime_error("Failed to add " + j.name + " to GroupSyncRead");
@@ -80,10 +113,22 @@ void dynamixel_io::io_thread_func()
   const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
       std::chrono::duration<double>(IO_DT));
 
+  auto prev_start = std::chrono::steady_clock::now();
   while (running_.load())
   {
+    const auto cycle_start = std::chrono::steady_clock::now();
+    robot_->timer_sampling_times[mc::thread::io_thread].store(
+        std::chrono::duration_cast<std::chrono::microseconds>(cycle_start - prev_start).count());
+    prev_start = cycle_start;
     next_time += period;
     total_cycles_++;
+
+    // Watchdog: a stalled control loop must not leave the last current applied.
+    const long long last_write = last_write_time_us_.load();
+    const bool command_stale = last_write == 0 ||
+                               (now_us() - last_write) > static_cast<long long>(IO_WATCHDOG_S * 1e6);
+    if (command_stale && last_write != 0)
+      watchdog_cycles_++;
 
     sync_write_->clearParam();
     {
@@ -93,7 +138,8 @@ void dynamixel_io::io_thread_func()
         if (!robot_->joints[i].active)
           continue;
         uint8_t data_byte[2];
-        uint16_t raw_u16 = static_cast<uint16_t>(shared_[i].goal_current_raw & 0xFFFF);
+        const int goal = command_stale ? 0 : shared_[i].goal_current_raw;
+        uint16_t raw_u16 = static_cast<uint16_t>(goal & 0xFFFF);
         data_byte[0] = DXL_LOBYTE(raw_u16);
         data_byte[1] = DXL_HIBYTE(raw_u16);
         sync_write_->addParam(robot_->joints[i].dxl_id, data_byte);
@@ -101,22 +147,32 @@ void dynamixel_io::io_thread_func()
     }
     sync_write_->txPacket();
 
-    if (sync_read_->txRxPacket() == COMM_SUCCESS)
+    const int comm = sync_read_->txRxPacket();
+    last_comm_result_.store(comm);
+    if (comm == COMM_SUCCESS)
     {
       std::lock_guard<std::mutex> lock(mutex_);
       for (int i = 0; i < NUM_JOINTS; ++i)
       {
         uint8_t id = robot_->joints[i].dxl_id;
+        uint32_t cur_u = sync_read_->getData(id, ADDR_PRESENT_CURRENT, 2);
         uint32_t vel_u = sync_read_->getData(id, ADDR_PRESENT_VELOCITY, 4);
         uint32_t pos_u = sync_read_->getData(id, ADDR_PRESENT_POSITION, 4);
+        shared_[i].present_current_raw = static_cast<int16_t>(cur_u & 0xFFFF);
         shared_[i].theta_dot = to_signed32(vel_u) * VELOCITY_UNIT_RAD_S;
         shared_[i].theta = to_signed32(pos_u) * POSITION_UNIT_RAD;
       }
+      read_count_++;
+      last_read_time_us_.store(std::chrono::duration_cast<std::chrono::microseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count());
     }
     else
     {
       skipped_cycles_++;
     }
+    robot_->task_takt_times[mc::thread::io_thread].store(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - cycle_start).count());
 
     if (std::chrono::steady_clock::now() < next_time)
       std::this_thread::sleep_until(next_time);
@@ -132,7 +188,19 @@ void dynamixel_io::read()
   {
     robot_->joints[i].data[mc::response][mc::x] = shared_[i].theta;
     robot_->joints[i].data[mc::response][mc::dx] = shared_[i].theta_dot;
+    robot_->joints[i].data[mc::response][mc::current_present] = shared_[i].present_current_raw;
   }
+}
+
+long long dynamixel_io::last_read_age_us() const
+{
+  const long long last = last_read_time_us_.load();
+  if (last == 0)
+    return -1;
+  const long long now = std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch())
+                            .count();
+  return now - last;
 }
 
 void dynamixel_io::write()
@@ -144,6 +212,7 @@ void dynamixel_io::write()
       continue;
     shared_[i].goal_current_raw = static_cast<int>(robot_->joints[i].data[mc::output][mc::current_raw]);
   }
+  last_write_time_us_.store(now_us());
 }
 
 void dynamixel_io::disable_all()
@@ -168,5 +237,6 @@ void dynamixel_io::close()
     disable_all();
     port_->closePort();
     opened_ = false;
+    std::cout << "Torque disabled, port closed.\n";
   }
 }
