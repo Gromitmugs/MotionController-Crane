@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.15)
 project(MotionControllerCrane LANGUAGES C CXX)
 set(TARGET_NAME "control")
 
@@ -54,6 +54,7 @@ add_executable(${TARGET_NAME}
     src/platform.cc
     src/gui.cc
     src/telemetry.cc
+    src/arm_config.cc
 )
 target_include_directories(${TARGET_NAME} PRIVATE inc)
 target_compile_definitions(${TARGET_NAME} PRIVATE _USE_MATH_DEFINES
@@ -62,7 +63,7 @@ target_compile_definitions(${TARGET_NAME} PRIVATE _USE_MATH_DEFINES
 target_link_libraries(${TARGET_NAME} PRIVATE GUI)
 
 # GUI without the robot (no serial port): cmake --build build --target gui_test
-add_executable(gui_test src/gui_test.cc src/gui.cc)
+add_executable(gui_test src/gui_test.cc src/gui.cc src/arm_config.cc)
 target_include_directories(gui_test PRIVATE inc)
 target_compile_definitions(gui_test PRIVATE _USE_MATH_DEFINES MC_CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 target_link_libraries(gui_test PRIVATE GUI)

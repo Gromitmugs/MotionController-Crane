@@ -6,8 +6,8 @@ namespace mc
   // register_controller(). It gets a GUI button and a number key.
   enum control_mode
   {
-    idle,
-    position_control,
+    idle,                  // every arm: zero current (torque on, limp)
+    arm1_position_control, // arm1 holds its posture; other arms stay at zero current
     control_mode_size,
   };
 
@@ -17,8 +17,8 @@ namespace mc
     {
     case idle:
       return "idle";
-    case position_control:
-      return "position_control";
+    case arm1_position_control:
+      return "arm1_position_control";
     default:
       return "unknown";
     }
@@ -46,7 +46,7 @@ namespace mc
       compute_engine,
       read_sensor,
       write_output,
-      io_thread,
+      io_thread, // arm1's Dynamixel I/O thread
       thread_list_size
     };
   } // namespace thread

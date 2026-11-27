@@ -1,8 +1,10 @@
 #ifndef MOTIONCONTROL_CRANE_PARAMETERS_H
 #define MOTIONCONTROL_CRANE_PARAMETERS_H
 // ----------------------------------------------------------------------------
-// CRANE-X7 hardware + dynamics parameters.
-// Taken verbatim from dob_test_unified.cpp so both programs share one model.
+// CRANE-X7 fixed hardware constants and the dynamics model equations.
+// Everything tunable -- port, motor IDs, gains, inertias, friction, DOB
+// cutoffs, current limits and the model's masses/lengths -- is per arm in
+// config/arm1.json and config/arm2.json (see arm_config.h).
 // ----------------------------------------------------------------------------
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES
@@ -14,12 +16,7 @@
 namespace crane
 {
   // ---------------------------------------------------------------- hardware
-#ifdef _WIN32
-  constexpr const char *DEVICENAME = "COM3";
-#else
-  constexpr const char *DEVICENAME = "/dev/ttyUSB0";
-#endif
-  constexpr int BAUDRATE = 3000000;
+  constexpr int MAX_ARMS = 2;
   constexpr float PROTOCOL_VERSION = 2.0f;
 
   constexpr double CONTROL_HZ = 500.0;
@@ -48,97 +45,60 @@ namespace crane
   constexpr double KT = STALL_TORQUE_NM / STALL_CURRENT_A;
 
   constexpr int NUM_JOINTS = 8;
-  constexpr int CURRENT_CLIP_RAW = 200;
-
-  // ---------------------------------------------------------------- dynamics
-  // Table I, Inami/Sakaino/Tsuji, "Motion ReTouch"
-  constexpr double GRAV = 9.81;
-  constexpr double DYN_m2 = 0.0128;
-  constexpr double DYN_m3 = 0.0000;
-  constexpr double DYN_m4 = 0.4505;
-  constexpr double DYN_c2 = 0.0002;
-  constexpr double DYN_c3 = 0.0262;
-  constexpr double DYN_c4 = 0.2865;
-  constexpr double DYN_l2 = 0.065;
-  constexpr double DYN_l3 = 0.185;
-  constexpr double DYN_Ix2 = 0.0197;
-  constexpr double DYN_Ix3 = 0.0197;
-  constexpr double DYN_Iy2 = 0.0008;
-  constexpr double J_FLOOR = 1e-4; // J3 can approach 0 near theta4=0
-
-  // Fixed inertias for Joint4..Gripper (Table I: J4..J8)
-  constexpr std::array<double, 5> DYN_J_FIXED = {0.0370, 0.0054, 0.0066, 0.0049, 0.0055};
-
-  // Viscous friction D1..D8
-  constexpr std::array<double, NUM_JOINTS> DYN_D = {
-      0.0443, 0.2343, 0.0501, 0.1820, 0.0122, 0.0196, 0.0170, 0.0105};
-
-  // DOB cutoff frequencies [rad/s]
-  constexpr std::array<double, NUM_JOINTS> DYN_FC = {
-      20.0, 20.0, 20.0, 20.0, 10.0, 20.0, 10.0, 30.0};
-
-  // Table I gains (uniform for all joints, scaled by each joint's J_eff)
-  constexpr double DYN_KP_RAW = 256.0;
-  constexpr double DYN_KD_RAW = 32.0;
-  constexpr double DYN_KF_RAW = 0.7;
+  // Joint names, in order. The arm JSON files use these as keys.
+  constexpr std::array<const char *, NUM_JOINTS> JOINT_NAMES = {
+      "Joint1", "Joint2", "Joint3", "Joint4", "Joint5", "Joint6", "Joint7", "Gripper"};
 
   constexpr int JOINT1_INDEX = 0;
   constexpr int JOINT2_INDEX = 1;
   constexpr int JOINT3_INDEX = 2;
   constexpr int JOINT4_INDEX = 3;
 
-  // Posture-dependent inertia -- Eq. (7)
-  inline double dyn_J1(double th2, double th3, double th4)
+  // ---------------------------------------------------------------- dynamics
+  // Parameters of the CRANE-X7 model (Table I, Inami/Sakaino/Tsuji,
+  // "Motion ReTouch"). Values come from the "dynamics" block of the arm JSON.
+  struct dynamics_model
+  {
+    double grav = 9.81;
+    double m2 = 0, m3 = 0, m4 = 0;     // link masses [kg]
+    double c2 = 0, c3 = 0, c4 = 0;     // centre-of-mass distances [m]
+    double l2 = 0, l3 = 0;             // link lengths [m]
+    double Ix2 = 0, Ix3 = 0, Iy2 = 0;  // link inertias [kg m^2]
+    double J_floor = 1e-4;             // lower bound for J_eff (J3 can approach 0 near theta4=0)
+  };
+
+  // Posture-dependent inertia of Joint1 -- Eq. (7)
+  inline double dyn_J1(const dynamics_model &d, double th2, double th3, double th4)
   {
     double s2 = std::sin(th2), s2_2 = s2 * s2;
     double s4 = std::sin(th4), s4_2 = s4 * s4;
     double trig = std::cos(-2 * th2 + th3 + 2 * th4) - std::cos(2 * th2 - th3 + 2 * th4) + std::cos(2 * th2 + th3 - 2 * th4) - std::cos(2 * th2 + th3 + 2 * th4);
 
-    return DYN_c2 * DYN_c2 * DYN_m2 * s2_2 + DYN_c3 * DYN_c3 * DYN_m3 * s2_2 + 2 * DYN_c3 * DYN_l2 * DYN_m3 * s2_2 - (1.0 / 8.0) * DYN_c4 * DYN_c4 * DYN_m4 * trig + DYN_c4 * DYN_c4 * DYN_m4 * s2_2 * std::sin(2 * th3) * std::sin(2 * th4) - 2 * DYN_c4 * DYN_c4 * DYN_m4 * s2_2 * std::sin(2 * th4) + DYN_c4 * DYN_c4 * DYN_m4 * s2_2 + DYN_c4 * DYN_c4 * DYN_m4 * s4_2 - 2 * DYN_c4 * DYN_l2 * DYN_m4 * std::sin(2 * th2) * std::cos(th4) + 2 * DYN_c4 * DYN_l2 * DYN_m4 * std::sin(th2) * std::sin(th4) * std::cos(th2) * std::cos(th3) + DYN_Ix2 * s2_2 + DYN_Ix3 * s2_2 - DYN_Iy2 * s2_2 + DYN_Iy2 + DYN_l2 * DYN_l2 * DYN_m3 * s2_2 + DYN_l2 * DYN_l2 * DYN_m4 * s2_2;
+    return d.c2 * d.c2 * d.m2 * s2_2 + d.c3 * d.c3 * d.m3 * s2_2 + 2 * d.c3 * d.l2 * d.m3 * s2_2 - (1.0 / 8.0) * d.c4 * d.c4 * d.m4 * trig + d.c4 * d.c4 * d.m4 * s2_2 * std::sin(2 * th3) * std::sin(2 * th4) - 2 * d.c4 * d.c4 * d.m4 * s2_2 * std::sin(2 * th4) + d.c4 * d.c4 * d.m4 * s2_2 + d.c4 * d.c4 * d.m4 * s4_2 - 2 * d.c4 * d.l2 * d.m4 * std::sin(2 * th2) * std::cos(th4) + 2 * d.c4 * d.l2 * d.m4 * std::sin(th2) * std::sin(th4) * std::cos(th2) * std::cos(th3) + d.Ix2 * s2_2 + d.Ix3 * s2_2 - d.Iy2 * s2_2 + d.Iy2 + d.l2 * d.l2 * d.m3 * s2_2 + d.l2 * d.l2 * d.m4 * s2_2;
   }
 
-  inline double dyn_J2(double th3, double th4)
+  // Posture-dependent inertia of Joint2
+  inline double dyn_J2(const dynamics_model &d, double th3, double th4)
   {
     double s3_2 = std::sin(th3) * std::sin(th3);
     double s4_2 = std::sin(th4) * std::sin(th4);
-    return DYN_c2 * DYN_c2 * DYN_m2 + DYN_c3 * DYN_c3 * DYN_m3 + 2 * DYN_c3 * DYN_l2 * DYN_m3 - DYN_c4 * DYN_c4 * DYN_m4 * s3_2 * s4_2 + DYN_c4 * DYN_c4 * DYN_m4 - 2 * DYN_c4 * DYN_l2 * DYN_m4 * std::cos(th4) + DYN_Ix2 + DYN_Ix3 + DYN_l2 * DYN_l2 * DYN_m3 + DYN_l2 * DYN_l2 * DYN_m4;
+    return d.c2 * d.c2 * d.m2 + d.c3 * d.c3 * d.m3 + 2 * d.c3 * d.l2 * d.m3 - d.c4 * d.c4 * d.m4 * s3_2 * s4_2 + d.c4 * d.c4 * d.m4 - 2 * d.c4 * d.l2 * d.m4 * std::cos(th4) + d.Ix2 + d.Ix3 + d.l2 * d.l2 * d.m3 + d.l2 * d.l2 * d.m4;
   }
 
-  inline double dyn_J3(double th4)
+  // Posture-dependent inertia of Joint3
+  inline double dyn_J3(const dynamics_model &d, double th4)
   {
     double s4 = std::sin(th4);
-    return DYN_c4 * DYN_c4 * DYN_m4 * s4 * s4;
+    return d.c4 * d.c4 * d.m4 * s4 * s4;
   }
 
-  // Gravity vector -- Eq. (9). Only g2, g3, g4 are nonzero.
-  inline void dyn_gravity(double th2, double th3, double th4,
+  // Gravity vector -- Eq. (9). Only g2, g3, g4 (Joint2..Joint4) are nonzero.
+  inline void dyn_gravity(const dynamics_model &d, double th2, double th3, double th4,
                           double &g2, double &g3, double &g4)
   {
-    g2 = GRAV * (DYN_c2 * DYN_m2 * std::sin(th2) + DYN_m3 * (DYN_c3 + DYN_l2) * std::sin(th2) + DYN_m4 * (DYN_c4 * std::sin(th4) * std::cos(th2) * std::cos(th3) + (-DYN_c4 * std::cos(th4) + DYN_l2 + DYN_l3) * std::sin(th2)));
-    g3 = -DYN_c4 * GRAV * DYN_m4 * std::sin(th2) * std::sin(th3) * std::sin(th4);
-    g4 = DYN_c4 * GRAV * DYN_m4 * (std::sin(th2) * std::cos(th3) * std::cos(th4) - std::sin(th4) * std::cos(th2));
+    g2 = d.grav * (d.c2 * d.m2 * std::sin(th2) + d.m3 * (d.c3 + d.l2) * std::sin(th2) + d.m4 * (d.c4 * std::sin(th4) * std::cos(th2) * std::cos(th3) + (-d.c4 * std::cos(th4) + d.l2 + d.l3) * std::sin(th2)));
+    g3 = -d.c4 * d.grav * d.m4 * std::sin(th2) * std::sin(th3) * std::sin(th4);
+    g4 = d.c4 * d.grav * d.m4 * (std::sin(th2) * std::cos(th3) * std::cos(th4) - std::sin(th4) * std::cos(th2));
   }
-
-  // ---------------------------------------------------------------- joint table
-  struct joint_config
-  {
-    uint8_t dxl_id;
-    const char *name;
-    bool has_gravity;
-    bool active;
-    double g_dob;         // DOB cutoff [rad/s]
-    int current_clip_raw; // goal-current saturation [raw units]
-  };
-
-  constexpr std::array<joint_config, NUM_JOINTS> JOINT_CONFIGS = {{
-      {2, "Joint1", false, true, DYN_FC[0], CURRENT_CLIP_RAW},
-      {3, "Joint2", true, true, DYN_FC[1], 600},
-      {4, "Joint3", true, true, DYN_FC[2], CURRENT_CLIP_RAW},
-      {5, "Joint4", true, true, DYN_FC[3], 350},
-      {6, "Joint5", false, true, DYN_FC[4], CURRENT_CLIP_RAW},
-      {7, "Joint6", false, true, DYN_FC[5], CURRENT_CLIP_RAW},
-      {8, "Joint7", false, true, DYN_FC[6], CURRENT_CLIP_RAW},
-      {9, "Gripper", false, true, DYN_FC[7], CURRENT_CLIP_RAW},
-  }};
 } // namespace crane
 #endif // MOTIONCONTROL_CRANE_PARAMETERS_H

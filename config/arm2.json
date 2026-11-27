@@ -1,0 +1,123 @@
+{
+  "_units": "inertia [kg m^2] or \"model\" (posture-dependent, Joint1-3 only); friction_D [Nm s/rad]; dob_cutoff [rad/s]; current_limit_mA [mA]; gravity: subtract model gravity (Joint2-4 only). Gains: Kp_eff = J/2*kp, Kd_eff = J/2*kd, Kf_eff = kf/2. dynamics: Table I, Inami/Sakaino/Tsuji.",
+  "enabled": false,
+  "bilateral_role": "slave",
+  "port": {
+    "windows": "COM4",
+    "linux": "/dev/ttyUSB1"
+  },
+  "baudrate": 3000000,
+  "dynamics": {
+    "grav": 9.81,
+    "m2": 0.0128,
+    "m3": 0.0,
+    "m4": 0.4505,
+    "c2": 0.0002,
+    "c3": 0.0262,
+    "c4": 0.2865,
+    "l2": 0.065,
+    "l3": 0.185,
+    "Ix2": 0.0197,
+    "Ix3": 0.0197,
+    "Iy2": 0.0008,
+    "J_floor": 0.0001
+  },
+  "joints": {
+    "Joint1": {
+      "id": 2,
+      "active": true,
+      "inertia": "model",
+      "gravity": false,
+      "friction_D": 0.0443,
+      "dob_cutoff": 20.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 538.0
+    },
+    "Joint2": {
+      "id": 3,
+      "active": true,
+      "inertia": "model",
+      "gravity": true,
+      "friction_D": 0.2343,
+      "dob_cutoff": 20.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 1614.0
+    },
+    "Joint3": {
+      "id": 4,
+      "active": true,
+      "inertia": "model",
+      "gravity": true,
+      "friction_D": 0.0501,
+      "dob_cutoff": 20.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 538.0
+    },
+    "Joint4": {
+      "id": 5,
+      "active": true,
+      "inertia": 0.037,
+      "gravity": true,
+      "friction_D": 0.182,
+      "dob_cutoff": 20.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 941.5
+    },
+    "Joint5": {
+      "id": 6,
+      "active": true,
+      "inertia": 0.0054,
+      "gravity": false,
+      "friction_D": 0.0122,
+      "dob_cutoff": 10.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 538.0
+    },
+    "Joint6": {
+      "id": 7,
+      "active": true,
+      "inertia": 0.0066,
+      "gravity": false,
+      "friction_D": 0.0196,
+      "dob_cutoff": 20.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 538.0
+    },
+    "Joint7": {
+      "id": 8,
+      "active": true,
+      "inertia": 0.0049,
+      "gravity": false,
+      "friction_D": 0.017,
+      "dob_cutoff": 10.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 538.0
+    },
+    "Gripper": {
+      "id": 9,
+      "active": true,
+      "inertia": 0.0055,
+      "gravity": false,
+      "friction_D": 0.0105,
+      "dob_cutoff": 30.0,
+      "kp": 256.0,
+      "kd": 32.0,
+      "kf": 0.7,
+      "current_limit_mA": 538.0
+    }
+  }
+}

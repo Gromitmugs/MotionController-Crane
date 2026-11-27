@@ -13,8 +13,8 @@ run.bat
 ```
 This configures `build/` the first time, builds `control.exe` (Release) and runs it.
 It links the prebuilt `build/win64/output/dxl_x64_cpp.dll` from the SDK.
-The serial port is `COM3`.
-- Set the U2D2's USB **latency timer to 1 ms**: Device Manager -> Ports -> USB Serial Port (COM3) ->
+Each arm's serial port is set in its config file (see **Arm configuration** below).
+- Set the U2D2's USB **latency timer to 1 ms**: Device Manager -> Ports -> USB Serial Port (COMx) ->
   Port Settings -> Advanced -> Latency Timer. Then replug it. At the default 16 ms, replies arrive
   late, set-up fails with `There is no status packet!` and the loop can't run at 500 Hz.
 - The first configure downloads GLFW 3.4 for the GUI (needs internet once).
@@ -28,8 +28,7 @@ chmod +x run.sh
 ```
 - On Linux the SDK core is compiled from source as part of this build, so you
   don't need to install it separately.
-- The serial port is `/dev/ttyUSB0`. To change it, edit `DEVICENAME` in
-  `inc/crane_parameters.h`.
+- Each arm's port (`/dev/ttyUSB0`, ...) is set in its config file (see **Arm configuration**).
 - `run.sh` sets the FTDI **USB latency timer to 1 ms**. The default is 16 ms,
   which would limit the loop to roughly 60 Hz. The setting is lost when the
   U2D2 is unplugged, and `run.sh` sets it again each time.
@@ -48,7 +47,7 @@ from its `lib/imgui`, Roboto font, panels placed by `config/layout.json` on a
 | `plot_state` | last 5 s of Joint1-3 angle, DOB torque `f_dis` and held target `x_cmd` |
 | `record_mode_selection` | `record` / `stop`: writes `record/<date>_<time>.csv` (same columns as the log) |
 | `button` | `start` / `stop` only print, as in the reference; `close` closes the window |
-| `control_mode_selection` | one button per mode: `idle` (torque on but zero current, so **the arm is limp**), `position_control` (read the current posture and hold it) |
+| `control_mode_selection` | one button per mode: `idle` (every arm: torque on but zero current, so **the arms are limp**), `arm1_position_control` (read arm1's current posture and hold it; arm2 stays at zero current) |
 
 Closing the window (or `q` in it) stops the program: torque off, `crane_motion_log.csv` saved.
 To change the plotted signals, edit `plot_state()` in `inc/gui_widget.h`.
@@ -69,16 +68,40 @@ Every run writes `telemetry/<date>_<time>/`:
 It is written by a background thread and flushed every 100 ms, so a crash or a closed console loses at
 most the last ~100 ms. After a bad run:
 ```
-python tools/analyze_telemetry.py                 # newest run: summary + joints.png, timing.png
+python tools/analyze_telemetry.py                 # newest run: summary + joints_<arm>.png, timing.png
 python tools/analyze_telemetry.py --from 12 --to 15   # zoom in
 ```
 Thresholds for events are at the top of the telemetry section in `src/system_controller.cc`.
 
+## Arm configuration (`config/arm1.json`, `config/arm2.json`)
+One file per arm. Everything you would tune is here; the program reads both at start-up and stops with
+a message naming the file and field if something is missing or invalid.
+
+| field | meaning |
+|-------|---------|
+| `enabled` | `false`: the arm is not connected, controlled or logged (arm2 until it is plugged in) |
+| `bilateral_role` | `"master"` or `"slave"`. Recorded only; no bilateral controller yet |
+| `port` | `{"windows": "COM3", "linux": "/dev/ttyUSB0"}`. Each arm needs its own U2D2 / port |
+| `baudrate` | Dynamixel bus baud rate (CRANE-X7: 3000000) |
+| `dynamics` | model parameters (Table I): `m2 m3 m4` [kg], `c2 c3 c4 l2 l3` [m], `Ix2 Ix3 Iy2` [kg m^2], `grav`, `J_floor` |
+| `joints.<JointN>.id` | Dynamixel ID. CRANE-X7 factory IDs are Joint1=2 ... Gripper=9 |
+| `joints.<JointN>.active` | `false`: read only, never sent current |
+| `joints.<JointN>.inertia` | nominal inertia J_n [kg m^2], or `"model"` for the posture-dependent J (Joint1-3 only) |
+| `joints.<JointN>.gravity` | subtract the model gravity torque (Joint2-4 only) |
+| `joints.<JointN>.friction_D` | viscous friction [Nm s/rad] |
+| `joints.<JointN>.dob_cutoff` | DOB cutoff [rad/s] |
+| `joints.<JointN>.kp`, `kd`, `kf` | gains: Kp_eff = J/2*kp, Kd_eff = J/2*kd, Kf_eff = kf/2 |
+| `joints.<JointN>.current_limit_mA` | goal-current clip [mA] (1 raw unit = 2.69 mA) |
+
+To add the second arm: set its `port`, check the `id`s, set `"enabled": true` in `config/arm2.json`, and
+set its USB latency timer to 1 ms. At start-up the program warns if a port's latency timer isn't 1 ms.
+
 ## Where to edit
-- **Target position**: none to edit. Position the arm, then click `position_control` (or press `1`). The held posture is captured in `src/controller.cc`.
-- **Start-up**: the program connects, sets current-control mode and turns torque on, then starts in
-  `idle` (zero current). Select `position_control` to hold the posture the arm is in at that moment.
-- **Gains, DOB cutoffs, current clips, serial port, model**: `inc/crane_parameters.h`.
+- **Target position**: none to edit. Position arm1, then click `arm1_position_control` (or press `1`). The held posture is captured in `src/controller.cc`.
+- **Start-up**: the program connects every enabled arm, sets current-control mode and turns torque on,
+  then starts in `idle` (zero current). Select `arm1_position_control` to hold arm1 where it is.
+- **Ports, IDs, gains, inertias, friction, DOB cutoffs, current limits, model**: `config/arm1.json`, `config/arm2.json`.
+- **Fixed hardware constants and the model equations**: `inc/crane_parameters.h`.
 - **OS-specific code** (timer, thread priority, keyboard): `inc/platform.h` and `src/platform.cc`.
 - **New control mode**: add an entry to `mc::control_mode` in `inc/mode_definition.h`
   and its name to `control_mode_name()`, then register a lambda in

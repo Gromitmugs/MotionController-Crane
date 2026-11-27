@@ -14,7 +14,8 @@
 class dynamixel_io
 {
 public:
-  explicit dynamixel_io(robot_system *robot) : robot_(robot) {}
+  // Drives robot->arms[arm_index] on the port / baud rate from its config.
+  dynamixel_io(robot_system *robot, int arm_index) : robot_(robot), arm_index_(arm_index) {}
   ~dynamixel_io() { close(); }
 
   // Opens the port, puts active joints in current mode, enables torque and
@@ -24,9 +25,9 @@ public:
   // Stops the I/O thread, zeroes current, disables torque, closes the port.
   void close();
 
-  // Copy latest measurements into robot.joints[i].data[response][x / dx].
+  // Copy latest measurements into the arm's joints[i].data[response][x / dx].
   void read();
-  // Copy robot.joints[i].data[output][current_raw] into the shared buffer.
+  // Copy the arm's joints[i].data[output][current_raw] into the shared buffer.
   void write();
 
   bool is_open() const { return opened_; }
@@ -50,8 +51,11 @@ private:
 
   void io_thread_func();
   void disable_all();
+  arm_state &arm() { return robot_->arms[arm_index_]; }
+  std::vector<joint<double>> &joints() { return robot_->arms[arm_index_].joints; }
 
   robot_system *robot_;
+  int arm_index_;
   dynamixel::PortHandler *port_ = nullptr;
   dynamixel::PacketHandler *packet_ = nullptr;
   std::unique_ptr<dynamixel::GroupSyncRead> sync_read_;

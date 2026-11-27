@@ -10,33 +10,50 @@
 #include "robot_system.h"
 #include "system_controller.h"
 #include "telemetry.h"
+#include <memory>
 #include <sstream>
+#include <vector>
 
-// Start-up: connect, current-control mode, torque on -- then idle, which sends
-// zero current (the arm is limp). Selecting position_control reads the
-// current posture and holds it. Selecting idle again goes back to zero current.
+// Start-up: read config/arm1.json and arm2.json, connect every enabled arm
+// (current-control mode, torque on) -- then idle, which sends zero current
+// (the arms are limp). Selecting arm1_position_control reads arm1's current
+// posture and holds it. Selecting idle again goes back to zero current.
 
 static std::atomic<bool> g_stop_requested{false};
 static void signal_handler(int) { g_stop_requested.store(true); }
 
 // Settings at the top of events.log, so each run's telemetry says what it ran with.
-static void write_settings(telemetry &tel)
+static void write_settings(telemetry &tel, const std::vector<arm_config> &arms)
 {
   using namespace crane;
   std::ostringstream os;
   os << "# CRANE-X7 telemetry\n"
-     << "# control " << CONTROL_HZ << " Hz, I/O " << IO_HZ << " Hz, port " << DEVICENAME << " @ " << BAUDRATE << "\n"
-     << "# gains Kp=" << DYN_KP_RAW << " Kd=" << DYN_KD_RAW << " Kf=" << DYN_KF_RAW
-     << " (Kp_eff = J/2*Kp, Kd_eff = J/2*Kd, Kf_eff = 0.5*Kf), J_floor=" << J_FLOOR << ", Kt=" << KT << " Nm/A\n"
-     << "# joint  id  active  gravity  DOB_cutoff[rad/s]  D  current_clip[mA]";
+     << "# control " << CONTROL_HZ << " Hz, I/O " << IO_HZ << " Hz, Kt=" << KT << " Nm/A"
+     << " (Kp_eff = J/2*kp, Kd_eff = J/2*kd, Kf_eff = kf/2)";
   tel.note(os.str());
-  for (int i = 0; i < NUM_JOINTS; ++i)
+  for (const auto &arm : arms)
   {
-    const auto &c = JOINT_CONFIGS[i];
-    std::ostringstream j;
-    j << "# " << c.name << "  " << (int)c.dxl_id << "  " << c.active << "  " << c.has_gravity << "  "
-      << c.g_dob << "  " << DYN_D[i] << "  " << c.current_clip_raw * CURRENT_UNIT_MA;
-    tel.note(j.str());
+    std::ostringstream a;
+    a << "# " << arm.name << ": " << (arm.enabled ? "enabled" : "DISABLED") << ", " << arm.bilateral_role
+      << ", port " << arm.port << " @ " << arm.baudrate << " (" << arm.file << ")\n"
+      << "#   model m2=" << arm.dynamics.m2 << " m3=" << arm.dynamics.m3 << " m4=" << arm.dynamics.m4
+      << " c2=" << arm.dynamics.c2 << " c3=" << arm.dynamics.c3 << " c4=" << arm.dynamics.c4
+      << " l2=" << arm.dynamics.l2 << " l3=" << arm.dynamics.l3 << " Ix2=" << arm.dynamics.Ix2
+      << " Ix3=" << arm.dynamics.Ix3 << " Iy2=" << arm.dynamics.Iy2 << " J_floor=" << arm.dynamics.J_floor << "\n"
+      << "#   joint  id  active  inertia  gravity  D  DOB_cutoff  kp  kd  kf  current_limit[mA]";
+    tel.note(a.str());
+    if (!arm.enabled)
+      continue;
+    for (int i = 0; i < NUM_JOINTS; ++i)
+    {
+      const auto &j = arm.joints[i];
+      std::ostringstream l;
+      l << "#   " << JOINT_NAMES[i] << "  " << (int)j.id << "  " << j.active << "  "
+        << (j.inertia_from_model ? std::string("model") : std::to_string(j.inertia)) << "  " << j.gravity << "  "
+        << j.friction_D << "  " << j.dob_cutoff << "  " << j.kp << "  " << j.kd << "  " << j.kf << "  "
+        << j.current_limit_mA;
+      tel.note(l.str());
+    }
   }
   tel.note("# events:");
 }
@@ -105,25 +122,71 @@ int main()
   std::signal(SIGTERM, signal_handler);
   platform::timer_begin();
 
+  std::vector<arm_config> configs;
+  try
+  {
+    configs = load_arm_configs(MC_CONFIG_DIR);
+  }
+  catch (const std::exception &e)
+  {
+    std::cerr << "Config error: " << e.what() << "\n";
+    platform::timer_end();
+    return 1;
+  }
+
   int ret = 0;
-  robot_system robot;
-  dynamixel_io io(&robot);
+  robot_system robot(configs);
+  // One Dynamixel bus (port + I/O thread) per enabled arm; ios[a] drives robot.arms[a].
+  std::vector<std::unique_ptr<dynamixel_io>> io_owner;
+  std::vector<dynamixel_io *> ios(robot.arms.size(), nullptr);
+  std::vector<std::string> log_names(robot.arms.size());
+  for (size_t a = 0; a < robot.arms.size(); ++a)
+  {
+    if (!robot.arms[a].enabled())
+    {
+      std::cout << robot.arms[a].name() << ": disabled in " << robot.arms[a].cfg.file << "\n";
+      continue;
+    }
+    io_owner.push_back(std::make_unique<dynamixel_io>(&robot, static_cast<int>(a)));
+    ios[a] = io_owner.back().get();
+    log_names[a] = robot.arms[a].name();
+  }
+  auto close_all = [&]()
+  {
+    for (auto &io : io_owner)
+      io->close();
+  };
+
   telemetry tel; // always on: telemetry/<date>_<time>/
-  if (tel.start(std::string(MC_PROJECT_DIR) + "/telemetry"))
-    write_settings(tel);
+  if (tel.start(std::string(MC_PROJECT_DIR) + "/telemetry", log_names))
+    write_settings(tel, configs);
 
   try
   {
-    io.open(); // current-control mode, torque on, zero goal current
-    system_controller motion_control_system(&robot, &io);
+    for (size_t a = 0; a < robot.arms.size(); ++a)
+    {
+      if (!ios[a])
+        continue;
+      const int latency = platform::serial_latency_timer_ms(robot.arms[a].cfg.port);
+      if (latency > 1)
+      {
+        const std::string warn = robot.arms[a].name() + ": USB latency timer of " + robot.arms[a].cfg.port + " is " +
+                                 std::to_string(latency) + " ms -- set it to 1 ms (see README), or replies arrive late";
+        std::cerr << "[warning] " << warn << "\n";
+        tel.event(0.0, warn);
+      }
+      ios[a]->open(); // current-control mode, torque on, zero goal current
+    }
+    system_controller motion_control_system(&robot, ios);
     motion_control_system.set_telemetry(&tel);
     gui mc_gui("main window");
 
     std::cout << "\nI/O thread " << crane::IO_HZ << "Hz, control loop " << crane::CONTROL_HZ << "Hz.";
-    std::cout << "\nTorque on, idle (zero current). Click position_control to hold the current posture.";
+    std::cout << "\nTorque on, idle (zero current). Click arm1_position_control to hold arm1's current posture.";
     print_mode_keys();
 
-    io.start();
+    for (auto &io : io_owner)
+      io->start();
     std::thread keyboard_thread(keyboard_thread_func, &robot);
     std::thread control_thread(control_thread_func, &motion_control_system);
     std::thread status_thread(status_thread_func, &motion_control_system);
@@ -153,7 +216,7 @@ int main()
     keyboard_thread.join();
 
     std::cout << "\nStopping...\n";
-    io.close();
+    close_all();
     motion_control_system.save_log("crane_motion_log.csv");
   }
   catch (const std::exception &e)
@@ -161,7 +224,7 @@ int main()
     std::cerr << "Error: " << e.what() << "\n";
     tel.event(0.0, std::string("start-up error: ") + e.what());
     g_stop_requested.store(true);
-    io.close();
+    close_all();
     ret = 1;
   }
 

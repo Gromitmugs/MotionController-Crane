@@ -52,11 +52,12 @@ namespace mc
 
   class widget
   {
-#define x_res(n) robot_system_ptr->joints[(n)].data[mc::response][mc::x]
-#define dx_res(n) robot_system_ptr->joints[(n)].data[mc::response][mc::dx]
-#define x_cmd(n) robot_system_ptr->joints[(n)].data[mc::command][mc::x]
-#define f_dis(n) robot_system_ptr->joints[(n)].data[mc::response][mc::f_dis]
-#define i_out(n) robot_system_ptr->joints[(n)].data[mc::output][mc::current_raw]
+// The macros act on `jts`, the joints of one arm (auto &jts = robot_system_ptr->arms[a].joints;)
+#define x_res(n) jts[(n)].data[mc::response][mc::x]
+#define dx_res(n) jts[(n)].data[mc::response][mc::dx]
+#define x_cmd(n) jts[(n)].data[mc::command][mc::x]
+#define f_dis(n) jts[(n)].data[mc::response][mc::f_dis]
+#define i_out(n) jts[(n)].data[mc::output][mc::current_raw]
 
   public:
     static void buttons(robot_system *robot_system_ptr)
@@ -83,15 +84,16 @@ namespace mc
     static void display_robot(robot_system *robot_system_ptr)
     {
       // Mode, then [task time, period] for compute_engine, read_sensor,
-      // write_output and the Dynamixel I/O thread.
+      // write_output and arm1's Dynamixel I/O thread.
       ImGui::Columns(9, "takt time");
       ImGui::Text("Mode: %d ", static_cast<int>(robot_system_ptr->get_control_mode()));
       for (int k = 0; k < mc::thread::thread_list_size; ++k)
       {
+        const bool io = (k == mc::thread::io_thread);
         ImGui::NextColumn();
-        ImGui::Text("Time: %lld [us]", robot_system_ptr->task_takt_times[k].load());
+        ImGui::Text("Time: %lld [us]", io ? robot_system_ptr->io_takt_us[0].load() : robot_system_ptr->task_takt_times[k].load());
         ImGui::NextColumn();
-        ImGui::Text("Time: %lld [us]", robot_system_ptr->timer_sampling_times[k].load());
+        ImGui::Text("Time: %lld [us]", io ? robot_system_ptr->io_period_us[0].load() : robot_system_ptr->timer_sampling_times[k].load());
       }
       ImGui::Columns(1);
       ImGui::Separator();
@@ -110,20 +112,33 @@ namespace mc
       ImGui::Columns(1);
       ImGui::Separator();
 
-      for (size_t i = 0; i < robot_system_ptr->joints.size(); ++i)
+      for (size_t a = 0; a < robot_system_ptr->arms.size(); ++a)
       {
-        ImGui::Columns(5, "motion_display_column");
-        ImGui::Text("joint %d", static_cast<int>(i));
-        ImGui::NextColumn();
-        ImGui::Text("%+05.5lf", x_res(i)); // position [rad]
-        ImGui::NextColumn();
-        ImGui::Text("%+05.5lf", dx_res(i)); // velocity [rad/s]
-        ImGui::NextColumn();
-        ImGui::Text("%+05.5lf", i_out(i) * crane::CURRENT_UNIT_MA); // goal current [mA]
-        ImGui::NextColumn();
-        ImGui::Text("%+05.5lf", robot_system_ptr->time); // [s]
-        ImGui::NextColumn();
-        ImGui::Columns(1);
+        const auto &arm = robot_system_ptr->arms[a];
+        if (!arm.enabled())
+        {
+          ImGui::TextDisabled("%s (%s): disabled in %s", arm.name().c_str(), arm.cfg.bilateral_role.c_str(), arm.cfg.file.c_str());
+          continue;
+        }
+        ImGui::Text("%s (%s)  %s  I/O %lld / %lld [us]", arm.name().c_str(), arm.cfg.bilateral_role.c_str(),
+                    arm.cfg.port.c_str(), robot_system_ptr->io_takt_us[a].load(), robot_system_ptr->io_period_us[a].load());
+        const auto &jts = arm.joints;
+        for (size_t i = 0; i < jts.size(); ++i)
+        {
+          ImGui::Columns(5, "motion_display_column");
+          ImGui::Text("joint %d", static_cast<int>(i));
+          ImGui::NextColumn();
+          ImGui::Text("%+05.5lf", x_res(i)); // position [rad]
+          ImGui::NextColumn();
+          ImGui::Text("%+05.5lf", dx_res(i)); // velocity [rad/s]
+          ImGui::NextColumn();
+          ImGui::Text("%+05.5lf", i_out(i) * crane::CURRENT_UNIT_MA); // goal current [mA]
+          ImGui::NextColumn();
+          ImGui::Text("%+05.5lf", robot_system_ptr->time); // [s]
+          ImGui::NextColumn();
+          ImGui::Columns(1);
+        }
+        ImGui::Separator();
       }
     }
 
@@ -184,8 +199,9 @@ namespace mc
       static float history = 5.0f; // speed of the response
 
       t += ImGui::GetIO().DeltaTime;
+      const auto &jts = robot_system_ptr->arms[0].joints; // arm1
       // Same channel pattern as the reference (leader / follower / arm),
-      // here Joint1 / Joint2 / Joint3. "_cmd" is the held target angle.
+      // here arm1's Joint1 / Joint2 / Joint3. "_cmd" is the held target angle.
       static int ch_a = 0;
       static int ch_b = 1;
       static int ch_c = 2;

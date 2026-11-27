@@ -6,7 +6,17 @@
 
 int main()
 {
-  robot_system robot;
+  std::vector<arm_config> configs;
+  try
+  {
+    configs = load_arm_configs(MC_CONFIG_DIR);
+  }
+  catch (const std::exception &e)
+  {
+    std::cerr << "Config error: " << e.what() << "\n";
+    return 1;
+  }
+  robot_system robot(configs);
   gui mc_gui("main window");
   mc_gui.bind_robot_system_ptr(&robot);
   mc_gui.register_widget("button", mc::widget::buttons, true);

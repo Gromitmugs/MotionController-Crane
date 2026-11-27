@@ -10,7 +10,10 @@
 #include <termios.h>
 #include <unistd.h>
 #include <poll.h>
+#include <climits>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #endif
 
 namespace platform
@@ -25,6 +28,44 @@ namespace platform
     const int prio = (role == thread_role::io) ? THREAD_PRIORITY_TIME_CRITICAL
                                                : THREAD_PRIORITY_ABOVE_NORMAL;
     return SetThreadPriority(GetCurrentThread(), prio) != 0;
+  }
+
+  int serial_latency_timer_ms(const std::string &port)
+  {
+    // HKLM\SYSTEM\CurrentControlSet\Enum\FTDIBUS\<device>\<instance>\Device Parameters
+    //   PortName = "COM3", LatencyTimer = 16
+    HKEY bus;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Enum\\FTDIBUS", 0, KEY_READ, &bus) != ERROR_SUCCESS)
+      return -1;
+    int result = -1;
+    char dev[256];
+    for (DWORD i = 0; result < 0; ++i)
+    {
+      DWORD dev_len = sizeof(dev);
+      if (RegEnumKeyExA(bus, i, dev, &dev_len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+        break;
+      HKEY dev_key;
+      if (RegOpenKeyExA(bus, dev, 0, KEY_READ, &dev_key) != ERROR_SUCCESS)
+        continue;
+      char inst[256];
+      for (DWORD k = 0; result < 0; ++k)
+      {
+        DWORD inst_len = sizeof(inst);
+        if (RegEnumKeyExA(dev_key, k, inst, &inst_len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+          break;
+        const std::string params = std::string(inst) + "\\Device Parameters";
+        char name[64] = {};
+        DWORD name_len = sizeof(name);
+        DWORD latency = 0, lat_len = sizeof(latency);
+        if (RegGetValueA(dev_key, params.c_str(), "PortName", RRF_RT_REG_SZ, nullptr, name, &name_len) == ERROR_SUCCESS &&
+            port == name &&
+            RegGetValueA(dev_key, params.c_str(), "LatencyTimer", RRF_RT_REG_DWORD, nullptr, &latency, &lat_len) == ERROR_SUCCESS)
+          result = static_cast<int>(latency);
+      }
+      RegCloseKey(dev_key);
+    }
+    RegCloseKey(bus);
+    return result;
   }
 
   keyboard::keyboard() {}
@@ -56,6 +97,20 @@ namespace platform
       return false;
     }
     return true;
+  }
+
+  int serial_latency_timer_ms(const std::string &port)
+  {
+    // Resolve symlinks such as /dev/serial/by-id/... to /dev/ttyUSBn
+    char resolved[PATH_MAX];
+    const std::string real = realpath(port.c_str(), resolved) ? std::string(resolved) : port;
+    const auto slash = real.find_last_of('/');
+    const std::string dev = slash == std::string::npos ? real : real.substr(slash + 1);
+    std::ifstream f("/sys/bus/usb-serial/devices/" + dev + "/latency_timer");
+    int ms = -1;
+    if (f >> ms)
+      return ms;
+    return -1;
   }
 
   static termios g_saved_termios;

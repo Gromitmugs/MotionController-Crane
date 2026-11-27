@@ -7,10 +7,12 @@
 
 using namespace crane;
 
-static constexpr size_t MAX_PENDING = 50000; // ~100 s at 500 Hz; drop beyond (writer stuck)
+static constexpr size_t MAX_PENDING = 25000; // ~50 s at 500 Hz (~40 MB); drop beyond (writer stuck)
 
-bool telemetry::start(const std::string &base_dir)
+bool telemetry::start(const std::string &base_dir, const std::vector<std::string> &arm_names)
 {
+  arm_names_ = arm_names;
+  arm_names_.resize(MAX_ARMS);
   std::time_t now = std::time(nullptr);
   char stamp[64];
   std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
@@ -124,28 +126,44 @@ void telemetry::writer_loop()
 
 void telemetry::write_header()
 {
-  csv_ << "t,dt_ms,mode,step,exec_us,io_age_us,io_reads,io_skipped,io_comm,io_watchdog";
+  // Per arm: <arm>_io_*, then <arm>_<joint>_<field>
+  csv_ << "t,dt_ms,mode,step,exec_us";
+  static const char *io_fields[] = {"io_age_us", "io_reads", "io_skipped", "io_comm", "io_watchdog"};
   static const char *fields[] = {"x", "dx", "x_cmd", "f_ref", "f_out", "f_dis", "f_res",
                                  "J", "g", "i_unclipped_mA", "i_cmd_mA", "i_present_mA"};
-  for (const auto &cfg : JOINT_CONFIGS)
-    for (const char *f : fields)
-      csv_ << "," << cfg.name << "_" << f;
+  for (const auto &arm : arm_names_)
+  {
+    if (arm.empty())
+      continue;
+    for (const char *f : io_fields)
+      csv_ << "," << arm << "_" << f;
+    for (const char *joint : JOINT_NAMES)
+      for (const char *f : fields)
+        csv_ << "," << arm << "_" << joint << "_" << f;
+  }
   csv_ << "\n";
 }
 
 void telemetry::write_sample(const telemetry_sample &s)
 {
   char buf[256];
-  std::snprintf(buf, sizeof(buf), "%.4f,%.3f,%d,%lld,%lld,%lld,%ld,%ld,%d,%ld",
-                s.t, s.dt * 1e3, s.mode, s.step, s.exec_us, s.io_age_us, s.io_reads, s.io_skipped, s.io_comm,
-                s.io_watchdog);
+  std::snprintf(buf, sizeof(buf), "%.4f,%.3f,%d,%lld,%lld", s.t, s.dt * 1e3, s.mode, s.step, s.exec_us);
   csv_ << buf;
-  for (const auto &j : s.joint)
+  for (size_t a = 0; a < arm_names_.size(); ++a)
   {
-    std::snprintf(buf, sizeof(buf), ",%.5f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.6g,%.5f,%.1f,%.1f,%.1f",
-                  j.x, j.dx, j.x_cmd, j.f_ref, j.f_out, j.f_dis, j.f_res, j.inertia, j.gravity,
-                  j.i_unclipped_mA, j.i_cmd_mA, j.i_present_mA);
+    if (arm_names_[a].empty())
+      continue;
+    const auto &ta = s.arm[a];
+    std::snprintf(buf, sizeof(buf), ",%lld,%ld,%ld,%d,%ld", ta.io_age_us, ta.io_reads, ta.io_skipped, ta.io_comm,
+                  ta.io_watchdog);
     csv_ << buf;
+    for (const auto &j : ta.joint)
+    {
+      std::snprintf(buf, sizeof(buf), ",%.5f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.6g,%.5f,%.1f,%.1f,%.1f",
+                    j.x, j.dx, j.x_cmd, j.f_ref, j.f_out, j.f_dis, j.f_res, j.inertia, j.gravity,
+                    j.i_unclipped_mA, j.i_cmd_mA, j.i_present_mA);
+      csv_ << buf;
+    }
   }
   csv_ << "\n";
 }

@@ -29,13 +29,8 @@ struct telemetry_joint
   double i_present_mA;       // current measured by the motor
 };
 
-struct telemetry_sample
+struct telemetry_arm
 {
-  double t;              // [s]
-  double dt;             // measured control period used by the DOB [s]
-  int mode;              // mc::control_mode
-  long long step;        // cycles since the last mode change
-  long long exec_us;     // time spent in read+compute+write this cycle
   long long io_age_us;   // age of the newest Dynamixel reading when it was used
   long io_reads;         // successful sync-reads so far
   long io_skipped;       // failed sync-reads so far
@@ -44,13 +39,25 @@ struct telemetry_sample
   std::array<telemetry_joint, crane::NUM_JOINTS> joint;
 };
 
+struct telemetry_sample
+{
+  double t;              // [s]
+  double dt;             // measured control period used by the DOB [s]
+  int mode;              // mc::control_mode
+  long long step;        // cycles since the last mode change
+  long long exec_us;     // time spent in read+compute+write this cycle
+  std::array<telemetry_arm, crane::MAX_ARMS> arm; // only the logged arms are written
+};
+
 class telemetry
 {
 public:
   ~telemetry() { stop(); }
 
   // Creates <base_dir>/<date>_<time>/ and starts the writer thread.
-  bool start(const std::string &base_dir);
+  // arm_names[a] is the CSV column prefix of sample.arm[a]; an empty name
+  // leaves that arm out of the CSV (disabled arm).
+  bool start(const std::string &base_dir, const std::vector<std::string> &arm_names);
   void stop();
 
   // Control thread, every cycle. Never blocks on disk.
@@ -68,6 +75,7 @@ private:
   void write_sample(const telemetry_sample &s);
 
   std::string dir_;
+  std::vector<std::string> arm_names_;
   std::ofstream csv_;
   std::ofstream events_;
   std::mutex mutex_;

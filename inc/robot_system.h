@@ -2,14 +2,32 @@
 #define MOTIONCONTROL_ROBOT_SYSTEM_H
 #include <array>
 #include <atomic>
+#include <string>
 #include <vector>
+#include "arm_config.h"
 #include "joint.hpp"
 #include "mode_definition.h"
+
+// One CRANE-X7 arm: its config and its 8 joints.
+struct arm_state
+{
+  arm_config cfg;
+  std::vector<joint<double>> joints;
+
+  explicit arm_state(const arm_config &c) : cfg(c)
+  {
+    for (int i = 0; i < crane::NUM_JOINTS; ++i)
+      joints.emplace_back(crane::JOINT_NAMES[i], c.joints[i]);
+  }
+  bool enabled() const { return cfg.enabled; }
+  const std::string &name() const { return cfg.name; }
+};
 
 struct robot_system
 {
 public:
-  std::vector<joint<double>> joints;
+  // arms[0] = arm1, arms[1] = arm2 (always both; a disabled arm is skipped everywhere)
+  std::vector<arm_state> arms;
   double sampling_time = crane::CONTROL_DT; // measured dt of the current control cycle [s]
   double time = 0.0;                        // time since start [s]
 
@@ -21,11 +39,14 @@ public:
   // Shown in the GUI, indexed by mc::thread::thread_list [us]
   std::array<std::atomic<long long>, mc::thread::thread_list_size> task_takt_times{};      // time spent in the task
   std::array<std::atomic<long long>, mc::thread::thread_list_size> timer_sampling_times{}; // time between task starts
+  // Dynamixel I/O thread of each arm [us]
+  std::array<std::atomic<long long>, crane::MAX_ARMS> io_takt_us{};
+  std::array<std::atomic<long long>, crane::MAX_ARMS> io_period_us{};
 
-  robot_system()
+  explicit robot_system(const std::vector<arm_config> &configs)
   {
-    for (int i = 0; i < crane::NUM_JOINTS; ++i)
-      joints.emplace_back(crane::JOINT_CONFIGS[i], crane::DYN_D[i]);
+    for (const auto &c : configs)
+      arms.emplace_back(c);
   }
 
   bool is_control_mode_changed() const { return control_mode_request.load() != control_mode_state_; }

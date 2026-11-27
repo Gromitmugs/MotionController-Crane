@@ -28,11 +28,16 @@ namespace mc
     state_size
   };
 
+  // Filled from the arm's JSON config (config/arm1.json, arm2.json).
   enum parameter
   {
-    damper,        // viscous friction D [Nm s/rad]
-    g_dis,         // DOB cutoff [rad/s]
-    current_limit, // goal-current clip [raw units]
+    damper,          // viscous friction D [Nm s/rad]
+    g_dis,           // DOB cutoff [rad/s]
+    current_limit,   // goal-current clip [raw units]
+    nominal_inertia, // J_n [kg m^2] (unused when the joint's inertia comes from the model)
+    k_p,             // position gain (Kp_eff = J/2 * k_p)
+    k_d,             // velocity gain (Kd_eff = J/2 * k_d)
+    k_f,             // force gain    (Kf_eff = k_f / 2)
     parameter_size
   };
 } // namespace mc
