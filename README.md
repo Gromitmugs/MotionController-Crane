@@ -2,22 +2,22 @@
 
 Real-time motion controller for the CRANE-X7 (Dynamixel, Windows or Linux),
 structured after `MotionController-main` and using the DOB controller from
-`dob_test_unified.cpp`.
+`dob_test_unified.cpp` (kept in `reference/`).
 
-Both platforms use the DynamixelSDK in `../DynamixelSDK/c++`. To use another
-location, pass `-DDXL_SDK_ROOT=...` when you configure.
+The repository is self-contained: DynamixelSDK 4.0.5, GLFW 3.4, Dear ImGui and
+ImPlot are vendored under `lib/` and built from source; nothing is downloaded.
+Developers and AI agents: read `AGENTS.md` first.
 
 ## Build & run: Windows
 ```
 run.bat
 ```
 This configures `build/` the first time, builds `control.exe` (Release) and runs it.
-It links the prebuilt `build/win64/output/dxl_x64_cpp.dll` from the SDK.
+The Dynamixel SDK is compiled into `control.exe` (no DLL).
 Each arm's serial port is set in its config file (see **Arm configuration** below).
 - Set the U2D2's USB **latency timer to 1 ms**: Device Manager -> Ports -> USB Serial Port (COMx) ->
   Port Settings -> Advanced -> Latency Timer. Then replug it. At the default 16 ms, replies arrive
   late, set-up fails with `There is no status packet!` and the loop can't run at 500 Hz.
-- The first configure downloads GLFW 3.4 for the GUI (needs internet once).
 
 ## Build & run: Linux
 ```
